@@ -1,0 +1,21 @@
+name: Keep alive
+
+# Mantiene despierto el backend en Render (plan Free) durante el horario de tienda.
+# Horario: lun-vie 09:15-14:00 CDMX (UTC-6, sin horario de verano) = 15:15-20:00 UTC.
+# El cron de GitHub Actions siempre usa UTC.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15-55/5 15 * * 1-5' # 15:15-15:55 UTC
+    - cron: '*/5 16-19 * * 1-5' # 16:00-19:55 UTC
+    - cron: '0 20 * * 1-5' # 20:00 UTC
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ping /health
+        env:
+          HEALTH_URL: ${{ secrets.HEALTH_URL }}
+        run: curl -fsS --max-time 90 --retry 3 "$HEALTH_URL/health"

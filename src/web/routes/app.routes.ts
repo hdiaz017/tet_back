@@ -1,12 +1,24 @@
 import { Router, type RequestHandler } from 'express';
 import { SaleController } from '../controllers/sale.controller';
 import { ProductController } from '../controllers/product.controller';
+import { sql } from 'drizzle-orm';
+import { db } from '../../infrastructure/db/db';
 
 export class AppRoutes {
    static create(authenticate: RequestHandler): Router {
       const router = Router();
       const saleController = new SaleController();
       const productController = new ProductController();
+
+      // Health check (público): usado por el keep-alive de GitHub Actions
+      router.get('/health', async (_req, res) => {
+         try {
+            await db.execute(sql`select 1`);
+            res.status(200).json({ status: 'ok' });
+         } catch {
+            res.status(503).json({ status: 'error' });
+         }
+      });
 
       // Sale Routes
       router.get('/api/sales', authenticate, saleController.getAllSales);
