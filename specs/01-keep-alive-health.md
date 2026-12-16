@@ -1,6 +1,6 @@
 # SPEC 01 — Keep-alive del backend en Render (`/health` + cron)
 
-> **Estado:** approved
+> **Estado:** implemented
 > **Depende de:** ninguna
 > **Fecha:** 2026-12-15
 > **Objetivo:** Evitar que el backend en Render (plan Free) se duerma durante el horario de tienda, mediante un endpoint `GET /health` y un cron de GitHub Actions que lo consulte.

@@ -25,7 +25,10 @@ Wiring: `main.ts` → `Server.start()` builds the Supabase auth repo → `Verify
 
 Things that are easy to miss:
 - `web/routes/app.routes.ts` is the only router actually mounted. `product.routes.ts` and `sale.routes.ts` are unused leftovers.
-- Auth is applied per-route there. Currently `POST /api/sales`, `GET /api/sales/external/:externalSaleId`, and the product GETs are intentionally public (the POS posts sales without a token); the rest require auth.
+- Auth is applied per-route there. Currently `POST /api/sales`, `GET /api/sales/external/:externalSaleId`, the product GETs, and `GET /health` are intentionally public (the POS posts sales without a token); the rest require auth.
+- `GET /health` runs `select 1` through `db`: `200 {"status":"ok"}` if the DB answers, `503 {"status":"error"}` otherwise. It exists so the backend on Render (Free plan, sleeps after ~15 min idle) can be kept awake.
+- `.github/workflows/keep-alive.yml` pings `$HEALTH_URL/health` (repo secret `HEALTH_URL` = Render base URL, no trailing slash) every 5 min, Mon–Fri 15:15–20:00 UTC (09:15–14:00 CDMX, UTC-6, no DST). GitHub cron is always UTC, so adjust the hours if Mexico reintroduces DST. It also supports manual `workflow_dispatch`. GitHub disables scheduled workflows after 60 days without repo activity.
+- Frontend note (not implemented here): on opening the POS, call `GET /health` and show a "connecting" state until it returns `200`, so the cashier knows the server is waking up.
 - Sales are offline-first: the POS client generates the sale ID and sends it as `externalSaleId`. The server DB generates its own `id`. Creation is expected to be idempotent per `externalSaleId` (the client treats 409 as success, 400/404 as non-retryable, 5xx as retryable).
 - `infrastructure/db/indexeddb.ts` (Dexie) and `infrastructure/sync/sync.service.ts` define the client-side offline queue and sync logic (retry with exponential backoff, posts to `/api/sales`). They use browser IndexedDB and aren't wired into the server; they look like shared/reference code for the frontend.
 - Code and comments are a mix of English and Spanish.
