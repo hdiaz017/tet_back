@@ -1,9 +1,10 @@
-# SPEC 01 — Keep-alive del backend en Render (`/health` + cron)
+# SPEC 01 — Keep-alive del backend en Render (`/health` + pinger externo)
 
 > **Estado:** implemented
 > **Depende de:** ninguna
 > **Fecha:** 2026-12-15
-> **Objetivo:** Evitar que el backend en Render (plan Free) se duerma durante el horario de tienda, mediante un endpoint `GET /health` y un cron de GitHub Actions que lo consulte.
+> **Objetivo:** Evitar que el backend en Render (plan Free) se duerma durante el horario de tienda, mediante un endpoint `GET /health` y un pinger externo (cron-job.org) que lo consulte.
+> **Revisión 2026-12-17:** el cron de GitHub Actions se descartó: GitHub retrasa o descarta ejecuciones programadas (el 16-dic no corrió nada en horario de tienda). Se eliminó `.github/workflows/keep-alive.yml` y se usa cron-job.org.
 
 ## Por qué existe esta spec
 
@@ -17,9 +18,8 @@ Render Free duerme el servicio tras ~15 min sin tráfico. El primer request post
    - DB responde: `200` con `{ "status": "ok" }`.
    - DB falla: `503` con `{ "status": "error" }`.
 - Registrar la ruta en `src/web/routes/app.routes.ts` (único router montado).
-- Workflow `.github/workflows/keep-alive.yml` con cron en ventana de tienda y `workflow_dispatch`.
-- Secreto de repo `HEALTH_URL` en GitHub con la URL base pública del servicio en Render.
-- Documentar `/health` y el workflow en `CLAUDE.md`.
+- Job en cron-job.org (configuración externa, no vive en el repo) que consulta `GET <URL de Render>/health` cada 5 min, lun–vie 09:15–14:00 CDMX.
+- Documentar `/health` y el pinger en `CLAUDE.md`.
 - Nota para el frontend (solo documentada, ver abajo).
 
 **Fuera de alcance (para futuras specs):**
@@ -49,19 +49,19 @@ Contrato de la respuesta:
 ## Plan de implementación
 
 1. Agregar `GET /health` en `src/web/routes/app.routes.ts`, sin `authenticate`, con `select 1` vía `db`. Prueba manual: `pnpm dev` y `curl -i localhost:$PORT/health` devuelve `200`; con `DATABASE_URL` inválida devuelve `503`. Verificar con `pnpm exec tsc --noEmit`.
-2. Crear `.github/workflows/keep-alive.yml` con `workflow_dispatch` y `schedule`, que ejecuta `curl -fsS --max-time 90 --retry 3 "$HEALTH_URL/health"`. Ventana: lun–vie 09:15–14:00 CDMX (UTC-6) = 15:15–20:00 UTC, cada 5 min, con tres entradas de cron: `15-55/5 15 * * 1-5`, `*/5 16-19 * * 1-5` y `0 20 * * 1-5`.
-3. Crear el secreto `HEALTH_URL` en GitHub (Settings → Secrets and variables → Actions) y lanzar el workflow manualmente.
-4. Actualizar `CLAUDE.md`: ruta pública `/health`, existencia del workflow y zona horaria del cron.
+2. Crear un job en cron-job.org: URL `<URL de Render>/health`, cada 5 min, lun–vie, 09:15–14:00, zona horaria `America/Mexico_City`, y marcar fallo si no responde `200`.
+3. Verificar con "Test run" del job que devuelve `200`.
+4. Actualizar `CLAUDE.md`: ruta pública `/health` y el pinger externo.
 
 ## Criterios de aceptación
 
 - [ ] `GET /health` sin token devuelve `200` y `{"status":"ok"}` con la DB disponible.
 - [ ] `GET /health` devuelve `503` y `{"status":"error"}` con `DATABASE_URL` inválida.
 - [ ] `pnpm exec tsc --noEmit` termina sin errores.
-- [ ] El workflow, lanzado con `workflow_dispatch`, termina en verde contra la URL de Render.
-- [ ] El `schedule` solo cubre lunes a viernes, 15:15–20:00 UTC (09:15–14:00 CDMX).
+- [ ] El "Test run" del job en cron-job.org recibe `200` desde la URL de Render.
+- [ ] El job solo corre lunes a viernes, 09:15–14:00 CDMX.
 - [ ] Tras 20 min sin uso dentro de horario, `GET /api/products` responde en menos de 2 s.
-- [ ] `CLAUDE.md` menciona `/health` y `.github/workflows/keep-alive.yml`.
+- [ ] `CLAUDE.md` menciona `/health` y el pinger en cron-job.org.
 
 ## Decisiones
 
@@ -70,19 +70,18 @@ Contrato de la respuesta:
 - **No:** solo mitigación en frontend. Está en otro repo y no evita el cold start.
 - **Sí:** `/health` con `select 1`. Calienta la conexión a Postgres y detecta caídas reales.
 - **No:** `/health` que solo responde 200. No detecta fallos de DB.
-- **Sí:** GitHub Actions cron como pinger, elegido por el usuario. Sin cuenta extra.
-- **No:** cron-job.org ni UptimeRobot. Más fiables en horario, descartados por el usuario.
+- **Sí:** cron-job.org como pinger (revisión 2026-12-17). Puntual y permite limitar días y horario.
+- **No:** GitHub Actions cron. Descartó ejecuciones en la práctica.
+- **No:** UptimeRobot. No permite limitar horario.
 - **Sí:** pinger solo en horario de tienda, con 15 min de margen antes de abrir. Ahorra horas del plan Free.
 - **Sí:** `/health` público. El pinger no tiene token y la respuesta no expone datos.
-- **Sí:** cron en UTC fijo (CDMX es UTC-6 sin horario de verano desde 2022).
+- **Sí:** el job usa zona `America/Mexico_City`, sin ajustes por horario de verano.
 
 ## Riesgos
 
 | Riesgo                                                                               | Mitigación                                                                                             |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| El cron de GitHub Actions se retrasa o se salta ejecuciones bajo carga.              | Intervalo de 5 min frente a 15 min de sleep da margen. Si falla en la práctica, migrar a cron-job.org. |
-| GitHub desactiva workflows programados tras 60 días sin actividad en el repo.        | Revisar periódicamente la pestaña Actions; reactivar manualmente.                                      |
-| México reintroduce horario de verano y el cron queda desfasado.                      | Ajustar las horas UTC del cron.                                                                        |
+| cron-job.org cambia su plan gratuito o deshabilita el job por fallos repetidos.        | Revisar el job periódicamente; alternativa: UptimeRobot (24 h).                                        |
 | El primer request antes de las 09:15 puede ser lento si el servicio durmió de noche. | El cron arranca 15 min antes de abrir la tienda.                                                       |
 | La DB también se pausa por inactividad.                                              | `select 1` la despierta; el primer `/health` puede devolver `503` una vez.                             |
 

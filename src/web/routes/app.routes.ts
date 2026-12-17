@@ -10,7 +10,7 @@ export class AppRoutes {
       const saleController = new SaleController();
       const productController = new ProductController();
 
-      // Health check (público): usado por el keep-alive de GitHub Actions
+      // Health check (público): usado por el keep-alive externo (cron-job.org)
       router.get('/health', async (_req, res) => {
          try {
             await db.execute(sql`select 1`);
